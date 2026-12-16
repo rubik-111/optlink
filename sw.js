@@ -1,5 +1,5 @@
 // 光リンク: 一度開けば、インターネットがなくても開けるようにする
-const CACHE = 'optlink-19402da5bf';
+const CACHE = 'optlink-c57e8398d2';
 const FILES = ['./', './index.html', './manifest.json', './icon-180.png', './icon-512.png'];
 
 self.addEventListener('install', (e) => {

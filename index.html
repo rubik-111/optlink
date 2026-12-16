@@ -202,10 +202,11 @@ table{border-collapse:collapse;width:100%;font-size:15px}td,th{border-bottom:1px
           <button class="b g" id="tAlt">開閉くり返し 20秒</button>
         </div>
         <div class="form">
-          <div><label for="openMs">開くときのパルス (ms)</label><input id="openMs" type="number" step="0.05" min="0.5" max="2.5"></div>
-          <div><label for="closeMs">閉じるときのパルス (ms)</label><input id="closeMs" type="number" step="0.05" min="0.5" max="2.5"></div>
+          <div><label for="openMs">開くときのパルス (ms)</label><input id="openMs" type="number" step="0.01" min="0.5" max="2.5"></div>
+          <div><label for="closeMs">閉じるときのパルス (ms)</label><input id="closeMs" type="number" step="0.01" min="0.5" max="2.5"></div>
         </div>
-        <p class="note">「開く」で光が完全に通り、「閉じる」で完全にさえぎられるように、数値か羽根の向きを直します。0.5〜2.5ms がサーボの端から端です。</p>
+        <div class="row" style="margin-top:8px"><button class="b s g" id="tStd">標準に戻す（開く 0.80・閉じる 0.86）</button></div>
+        <p class="note">押しボタン式（標準）: 「開く」でボタンが離れて光が消え、「閉じる」でボタンが押されて光が付きます。受ける側は「設定」の「受けるときの光の向き」が「逆」になっていれば、そのまま読めます。シャッター式に戻すときは、「開く」で光が完全に通り、「閉じる」で完全にさえぎられるように数値を直し、受ける側を「そのまま」にします。0.5〜2.5ms がサーボの端から端です。</p>
       </div>
       <h2>送信の記録</h2>
       <ul class="log" id="txLog"></ul>
@@ -284,6 +285,7 @@ table{border-collapse:collapse;width:100%;font-size:15px}td,th{border-bottom:1px
       <div class="form">
         <div><label for="dRole">役割</label><select id="dRole"><option value="parent">親機（レーザー側）</option><option value="child">子機（コーナーキューブ側）</option></select></div>
         <div><label for="dPol">音の向き</label><select id="dPol"><option value="A">A版</option><option value="B">B版</option></select></div>
+        <div><label for="dRxPol">受けるときの光の向き</label><select id="dRxPol"><option value="inv">逆（押しボタン式: 光が付く＝0）</option><option value="normal">そのまま（シャッター式: 光が通る＝1）</option><option value="auto">自動で見分ける</option></select></div>
         <div><label for="dLead">送る前の待ち (ms)</label><input id="dLead" type="number" min="200" max="3000" step="100"></div>
         <div><label for="dMetric">読む色</label><select id="dMetric"><option value="red">赤（赤いレーザー向き）</option><option value="luma">明るさ</option><option value="redx">赤みだけ</option></select></div>
         <div><label for="dRoi">読む範囲</label><select id="dRoi"><option value="0">小（1マス）</option><option value="1">中（3×3マス）</option><option value="2">大（5×5マス）</option></select></div>
@@ -569,7 +571,7 @@ function pulsesToWav(widthsMs, opt) {
 // → フレーム同期(プリアンブル＋SFD、極性の自動判別) → 線路符号の復号 → 誤り訂正 → CRC 確認 → 文字に戻す
 class Receiver {
   constructor(settings, opt) {
-    this.opt = Object.assign({ minContrast: 6, gate: 3, hyst: 0.12, kp: 0.35, ki: 0.06, onFrame: null, onEvent: null }, opt || {});
+    this.opt = Object.assign({ minContrast: 6, gate: 3, hyst: 0.12, kp: 0.35, ki: 0.06, polarity: 'auto', onFrame: null, onEvent: null }, opt || {});
     this.setSettings(settings);
   }
   setSettings(s) {
@@ -675,8 +677,10 @@ class Receiver {
       let d = 0, di = 0;
       for (let i = 0; i < n; i++) { const c = C[C.length - n + i][0]; if (c !== P[i]) d++; else di++; }
       const tol = this.s.line === 'man' ? 1 : 0;
+      // polarity: 'normal'＝光が付いている＝1、'inv'＝光が付いている＝0（押しボタン式）、'auto'＝どちらでも
+      const pol = this.opt.polarity;
       let inv = null;
-      if (d <= tol) inv = false; else if (di <= tol) inv = true;
+      if (d <= tol && pol !== 'inv') inv = false; else if (di <= tol && pol !== 'normal') inv = true;
       if (inv !== null) {
         this.hunt = false;
         this.frame = { inv, chips: [], t0: C[C.length - n][2], errSync: Math.min(d, di) };
@@ -772,8 +776,12 @@ const now = () => performance.now();
 // ---------- 設定 ----------
 const sp0 = store.get('proto', {});
 let S = OL.normSettings(sp0.v === OL.DEFAULTS.v ? sp0 : {}); // 古い版（1チップ300ms）の設定は使わない
-const DEV0 = { role: 'parent', pol: 'A', openMs: 1.62, closeMs: 1.38, lead: 800, metric: 'red', roi: 1, minC: 6, arq: 0, retry: 2, auto: true };
-let D = Object.assign({}, DEV0, store.get('dev', {}));
+// 標準のパルス: 押しボタン式（開く 0.80ms＝光が消える、閉じる 0.86ms＝光が付く）。受けるときは光の向きを逆に読む
+const DEV0 = { dv: 3, role: 'parent', pol: 'A', openMs: 0.8, closeMs: 0.86, rxPol: 'inv', lead: 800, metric: 'red', roi: 1, minC: 6, arq: 0, retry: 2, auto: true };
+const dev0 = store.get('dev', {});
+// 古い版の設定が残っていても、パルスと光の向きは一度だけ新しい標準に直す（そのあと変えた値は保存される）
+let D = Object.assign({}, DEV0, dev0.dv === DEV0.dv ? dev0 : Object.assign({}, dev0, { dv: DEV0.dv, openMs: DEV0.openMs, closeMs: DEV0.closeMs, rxPol: DEV0.rxPol }));
+store.set('dev', D);
 const GAP = 1200; // フレームの間の休み (ms)
 
 // ---------- 受信器 ----------
@@ -782,7 +790,7 @@ const scope = []; // [t, x, raw]
 const chipMarks = []; // [t0, T, h]
 function makeRx(onFrame) {
   return new OL.Receiver(S, {
-    minContrast: D.minC, gate: 3,
+    minContrast: D.minC, gate: 3, polarity: D.rxPol,
     onFrame, onEvent: (e, d) => { if (e === 'abort') flashErr(); pkEvent(e, d); },
     onChip: (h, soft, t0, T) => { if (rxLive) { chipMarks.push([t0, T, h]); if (chipMarks.length > 400) chipMarks.splice(0, 100); } },
   });
@@ -888,6 +896,7 @@ $('ping').addEventListener('click', () => send('', OL.TYPE.PING));
 $('stop').addEventListener('click', () => { stopAudio(); clearTimeout(ackWait); if (txJob) setMeta(txJob.li, '止めました'); txJob = null; });
 const hold = (ms, sec) => Array(Math.round(sec * 50)).fill(ms);
 $('tOpen').addEventListener('click', () => { playWidths(hold(D.openMs, 1.2)); txJob = null; });
+$('tStd').addEventListener('click', () => { D.openMs = DEV0.openMs; D.closeMs = DEV0.closeMs; saveDev(); fillCfg(); estimate(); svShow(); toast('標準（開く 0.80ms・閉じる 0.86ms）に戻しました'); });
 $('tClose').addEventListener('click', () => { playWidths(hold(D.closeMs, 1.2)); txJob = null; });
 $('tAlt').addEventListener('click', () => { let w = []; const per = Math.round(S.sym / 20); for (let i = 0; i < Math.round(20000 / S.sym); i++) w = w.concat(Array(per).fill(i % 2 ? D.closeMs : D.openMs)); w = w.concat(hold(D.openMs, 0.6)); playWidths(w); txJob = null; });
 
@@ -930,7 +939,7 @@ function onFrame(f, live) {
   const time = new Date().toLocaleTimeString();
   const extra = [];
   if (f.fixed) extra.push(`誤り訂正 ${f.fixed}か所`);
-  if (f.inverted) extra.push('明暗が逆（自動で直した）');
+  if (f.inverted && D.rxPol === 'auto') extra.push('明暗が逆（自動で直した）');
   // 折り返し（自分が送った光が戻ってきた）
   const j = txJob;
   if (live && f.ok && j && (txActive() || now() - (j.end || now()) < 4000) && (f.type === j.type || (f.type === OL.TYPE.MORE && j.type === OL.TYPE.DATA))) {
@@ -1138,18 +1147,18 @@ for (let v = 60; v <= 800; v += 20) sym.insertAdjacentHTML('beforeend', `<option
 function fillCfg() {
   sym.value = S.sym; $('sLine').value = S.line; $('sCode').value = S.code; $('sFec').value = S.fec; $('sCrc').value = S.crc; $('sPre').value = S.pre; $('sSfd').value = S.sfd;
   $('sCodeOut').textContent = OL.settingsToCode(S); $('codeTop').textContent = '設定 ' + OL.settingsToCode(S);
-  $('dRole').value = D.role; $('dPol').value = D.pol; $('dLead').value = D.lead; $('dMetric').value = D.metric; $('dRoi').value = D.roi; $('dMinC').value = D.minC; $('dArq').value = D.arq; $('dRetry').value = D.retry;
+  $('dRole').value = D.role; $('dPol').value = D.pol; $('dLead').value = D.lead; $('dMetric').value = D.metric; $('dRoi').value = D.roi; $('dMinC').value = D.minC; $('dArq').value = D.arq; $('dRetry').value = D.retry; $('dRxPol').value = D.rxPol;
   $('openMs').value = D.openMs; $('closeMs').value = D.closeMs;
 }
 function applyS(ns) { S = OL.normSettings(ns); store.set('proto', S); rx.setSettings(S); fillCfg(); estimate(); renderDoc(); }
-function saveDev() { store.set('dev', D); rx.opt.minContrast = D.minC; }
+function saveDev() { store.set('dev', D); rx.opt.minContrast = D.minC; rx.opt.polarity = D.rxPol; }
 ['sSym', 'sLine', 'sCode', 'sFec', 'sCrc', 'sPre', 'sSfd'].forEach((id) => $(id).addEventListener('change', () => applyS({
   sym: +sym.value, line: $('sLine').value, code: $('sCode').value, fec: $('sFec').value, crc: $('sCrc').value, pre: +$('sPre').value, sfd: $('sSfd').value,
 })));
 document.querySelectorAll('[data-pre]').forEach((b) => b.addEventListener('click', () => { const p = OL.PRESETS[b.dataset.pre]; applyS(Object.assign({}, S, p)); toast(`「${p.name}」にしました`); }));
 $('copyCode').addEventListener('click', () => navigator.clipboard.writeText(OL.settingsToCode(S)).then(() => toast('コピーしました'), () => toast('コピーできませんでした')));
 $('applyCode').addEventListener('click', () => { const s = OL.codeToSettings($('sCodeIn').value); if (!s) return toast('設定コードの形が違います'); applyS(s); toast('相手と同じ設定にしました'); });
-const devMap = { dRole: ['role', String], dPol: ['pol', String], dLead: ['lead', Number], dMetric: ['metric', String], dRoi: ['roi', Number], dMinC: ['minC', Number], dArq: ['arq', Number], dRetry: ['retry', Number], openMs: ['openMs', Number], closeMs: ['closeMs', Number] };
+const devMap = { dRole: ['role', String], dPol: ['pol', String], dLead: ['lead', Number], dMetric: ['metric', String], dRoi: ['roi', Number], dMinC: ['minC', Number], dArq: ['arq', Number], dRetry: ['retry', Number], openMs: ['openMs', Number], closeMs: ['closeMs', Number], dRxPol: ['rxPol', String] };
 Object.entries(devMap).forEach(([id, [k, f]]) => $(id).addEventListener('change', () => {
   let v = f($(id).value);
   if (k === 'openMs' || k === 'closeMs') v = Math.max(0.5, Math.min(2.5, v || 1.5));
