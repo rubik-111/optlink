@@ -1,0 +1,1168 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>光リンク 送受信</title>
+<meta name="claude:search" content="レーザーの光をサーボのシャッターで開け閉めして文字を送り、カメラで光の明るさを読んで文字に戻す送受信アプリ。送信は iPhone の音でサーボを動かし、受信は光ファイバー通信の受信装置（ONU）と同じ流れで、自動利得調整・クロック再生・フレーム同期・誤り訂正・CRC 確認を行う。通信の速さや符号の方式を設定で変えられ、設定コードで相手と合わせる。モールス信号や光通信の実験装置に近い。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0b0c0c);--ink:light-dark(#0b0c0c,#f2f4f3);--mute:light-dark(#5c6461,#9aa3a0);--line:light-dark(#d9dedc,#2a2f2d);--mint:#b8f5d0;--mintink:light-dark(#0b0c0c,#b8f5d0);--card:light-dark(#f4f6f5,#151817);--ok:#1fbf6a;--warn:#f0a020;--bad:#e5484d}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,-apple-system,"Hiragino Sans",sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Space Grotesk",Inter,-apple-system,"Hiragino Sans",sans-serif;line-height:1.1;margin:0}
+h1{font-size:30px}h2{font-size:22px;margin:22px 0 10px}h3{font-size:17px;margin:16px 0 6px}
+header{background:#0b0c0c;color:#f2f4f3;padding:14px 16px 12px}
+header .top{display:flex;justify-content:space-between;align-items:flex-end;gap:10px;flex-wrap:wrap;max-width:1100px;margin:auto}
+header small{color:#9aa3a0}
+.leds{display:flex;gap:12px;flex-wrap:wrap;max-width:1100px;margin:10px auto 0}
+.led{display:flex;align-items:center;gap:6px;font-size:13px;color:#cfd6d3}
+.led i{width:12px;height:12px;border-radius:50%;background:#2a2f2d;box-shadow:inset 0 0 0 1px #000}
+.led.on i{background:var(--ok);box-shadow:0 0 8px var(--ok)}
+.led.amber i{background:var(--warn);box-shadow:0 0 8px var(--warn)}
+.led.red i{background:var(--bad);box-shadow:0 0 8px var(--bad)}
+nav{display:flex;gap:0;position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line)}
+nav button{flex:1;border:0;background:none;color:var(--mute);font:600 16px Inter,sans-serif;padding:13px 4px;min-height:48px;border-bottom:3px solid transparent;cursor:pointer}
+nav button[aria-selected=true]{color:var(--ink);border-color:var(--ink)}
+main{max-width:1100px;margin:auto;padding:4px 16px 60px}
+section{display:none}section.show{display:block}
+.grid{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+@media(min-width:860px){.grid.two{grid-template-columns:minmax(0,1.15fr) minmax(0,1fr)}}
+.card{background:var(--card);border-radius:14px;padding:14px}
+.mint{background:var(--mint);color:#0b0c0c;border-radius:14px;padding:14px}
+textarea,input,select{font:16px Inter,-apple-system,sans-serif;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px;width:100%}
+textarea{min-height:96px;resize:vertical}
+label.b,button.b{font:600 16px Inter,-apple-system,sans-serif;min-height:46px;padding:10px 16px;border-radius:12px;border:1px solid var(--ink);background:var(--ink);color:var(--bg);cursor:pointer}
+label.g,button.g{background:transparent;color:var(--ink)}
+label.s,button.s{min-height:40px;padding:6px 12px;font-size:15px}
+button:disabled{opacity:.4}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid #5ad08f;outline-offset:2px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.row>*{flex:0 0 auto}
+.fill{flex:1 1 140px}
+label{display:block;font-size:14px;color:var(--mute);margin:10px 0 4px}
+.form{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:4px 12px}
+.note{font-size:14px;color:var(--mute)}
+.big{font:700 40px/1 "Space Grotesk",Inter,sans-serif}
+.bar{height:10px;border-radius:5px;background:var(--line);overflow:hidden}.bar i{display:block;height:100%;width:0;background:var(--ok)}
+#preview{font-size:15px;word-break:break-all}
+.vidbox{position:relative;background:#000;border-radius:12px;overflow:hidden;aspect-ratio:4/3}
+.vidbox video,.vidbox canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+#scope{width:100%;height:170px;display:block;background:#0b0c0c;border-radius:12px}
+.meters{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px;margin-top:10px}
+.meters div{background:var(--bg);border-radius:10px;padding:8px 10px}
+.meters b{display:block;font:700 20px "Space Grotesk",Inter,sans-serif}
+.meters span{font-size:13px;color:var(--mute)}
+.log{list-style:none;margin:0;padding:0}
+.log li{border-bottom:1px solid var(--line);padding:10px 2px}
+.log .t{font-size:18px;word-break:break-all}
+.log .m{font-size:13px;color:var(--mute)}
+.tag{display:inline-block;font-size:12px;border-radius:6px;padding:1px 7px;margin-right:6px;background:var(--line);color:var(--ink)}
+.tag.ok{background:var(--ok);color:#06210f}.tag.ng{background:var(--bad);color:#fff}.tag.ec{background:var(--mint);color:#0b0c0c}
+.frame{display:flex;border-radius:10px;overflow:hidden;font-size:12px;margin:8px 0}
+.frame div{padding:8px 4px;text-align:center;color:#0b0c0c;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pipe{counter-reset:p;list-style:none;padding:0;margin:0}
+.pipe li{padding:8px 0 8px 40px;position:relative;border-bottom:1px solid var(--line)}
+.pipe li::before{counter-increment:p;content:counter(p);position:absolute;left:0;top:8px;width:28px;height:28px;border-radius:50%;background:var(--mint);color:#0b0c0c;font-weight:700;display:grid;place-items:center}
+code{overflow-wrap:anywhere;font-size:14px}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}td,th{border-bottom:1px solid var(--line);padding:6px 4px;text-align:left;vertical-align:top}
+.hide{display:none!important}
+#toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;font-size:15px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:9}
+@media(prefers-reduced-motion:reduce){#toast{transition:none}}
+</style>
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="光リンク">
+<meta name="theme-color" content="#0b0c0c">
+</head>
+<body>
+<header>
+  <div class="top">
+    <div><h1>光リンク</h1><small>レーザー × シャッター × カメラ の送受信</small></div>
+    <small id="codeTop"></small>
+  </div>
+  <div class="leds">
+    <div class="led" id="ledPon"><i></i>光入力</div>
+    <div class="led" id="ledSync"><i></i>同期</div>
+    <div class="led" id="ledRx"><i></i>受信中</div>
+    <div class="led" id="ledErr"><i></i>誤り</div>
+    <div class="led" id="ledTx"><i></i>送信中</div>
+  </div>
+</header>
+<nav role="tablist">
+  <button role="tab" data-tab="sv" aria-selected="true">サーボ</button>
+  <button role="tab" data-tab="tx" aria-selected="false">送信</button>
+  <button role="tab" data-tab="rx" aria-selected="false">受信</button>
+  <button role="tab" data-tab="cfg" aria-selected="false">設定</button>
+  <button role="tab" data-tab="doc" aria-selected="false">仕組み</button>
+</nav>
+<main>
+
+<!-- 送信 -->
+<!-- サーボ -->
+<section id="sv" class="show">
+  <div class="grid two">
+    <div>
+      <h2>サーボを好きな角度に動かす</h2>
+      <div class="mint">
+        <div class="row" style="justify-content:space-between;align-items:flex-end">
+          <div><div class="big" id="svAng">90°</div><div id="svMs">パルス 1.50ms</div></div>
+          <div id="svState" style="font-size:14px">止まっています</div>
+        </div>
+        <input id="svRange" type="range" min="0" max="180" step="1" value="90" aria-label="角度" style="width:100%;height:44px;margin-top:10px;accent-color:#0b0c0c;border:0;padding:0;background:transparent">
+      </div>
+      <div class="row" style="margin-top:10px">
+        <button class="b s g" data-ang="0">0°</button><button class="b s g" data-ang="45">45°</button><button class="b s g" data-ang="90">90°</button><button class="b s g" data-ang="135">135°</button><button class="b s g" data-ang="180">180°</button>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <button class="b s g" data-step="-10">−10°</button><button class="b s g" data-step="-1">−1°</button><button class="b s g" data-step="1">＋1°</button><button class="b s g" data-step="10">＋10°</button>
+      </div>
+      <div class="row" style="margin-top:12px">
+        <span>音の向き</span><button class="b s g" id="svPolA">A版</button><button class="b s g" id="svPolB">B版</button>
+      </div>
+      <p class="note" style="margin-top:4px">「動かす」で LED が一瞬だけ光って消えるときは、もう一方を押します。アプリが新しい版に切り替わると、A版に戻ることがあります。</p>
+      <div class="row" style="margin-top:12px">
+        <button class="b fill" id="svGo">動かす（音を出し続ける）</button>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <button class="b g" id="svSweep">ゆっくり往復</button>
+        <select id="svSpeed" style="width:auto"><option value="2">1往復 2秒</option><option value="4" selected>1往復 4秒</option><option value="8">1往復 8秒</option></select>
+      </div>
+      <p class="note">「動かす」を押している間、iPhone から 20ms ごとのパルスの音が出続けます。スライダーを動かすと、その場で角度が変わります。音を止めると、サーボは力を抜いてその場に留まります。</p>
+    </div>
+    <div>
+      <h2>角度の範囲を合わせる</h2>
+      <div class="card">
+        <div class="form">
+          <div><label for="svMin">0° のパルス (ms)</label><input id="svMin" type="number" step="0.05" min="0.4" max="1.5"></div>
+          <div><label for="svMax">180° のパルス (ms)</label><input id="svMax" type="number" step="0.05" min="1.5" max="2.6"></div>
+        </div>
+        <p class="note">端でサーボが「ジー」と鳴り続けるときは、行きすぎて歯車が当たっています。0° なら数値を少し大きく、180° なら少し小さくします。SG90 は、おおよそ 0.5〜2.4ms で端から端まで動きます。</p>
+      </div>
+      <h2>シャッターの角度にする</h2>
+      <div class="card">
+        <div class="row">
+          <button class="b g" id="svSetOpen">今の角度を「開く」に</button>
+          <button class="b g" id="svSetClose">今の角度を「閉じる」に</button>
+        </div>
+        <p class="note" id="svOC"></p>
+      </div>
+      <p class="note">うまく動かないとき: 上の「音の向き」を A版 ⇄ B版 に切り替えてみます。iPhone の音量は最大、消音スイッチは切り、Bluetooth も切ります。画面が消えると音が止まることがあります。</p>
+    </div>
+  </div>
+</section>
+
+<section id="tx">
+  <div class="grid two">
+    <div>
+      <h2>文字を送る</h2>
+      <textarea id="msg" placeholder="送りたい文字（ひらがな・カタカナ・英数字）">ごはん できたよ</textarea>
+      <div class="row" style="margin-top:8px">
+        <button class="b s g" data-q="はい">はい</button><button class="b s g" data-q="いいえ">いいえ</button>
+        <button class="b s g" data-q="OK">OK</button><button class="b s g" data-q="ちょっとまって">まって</button>
+        <button class="b s g" data-q="いまいく">いまいく</button><button class="b s g" data-q="ごはん できたよ">ごはん</button>
+      </div>
+      <p class="note">相手に届く文字: <span id="preview"></span></p>
+      <div class="mint">
+        <div class="row" style="justify-content:space-between">
+          <div><div class="big" id="estSec">--</div><div>送るのにかかる時間</div></div>
+          <div class="note" style="color:#0b0c0c" id="estDetail"></div>
+        </div>
+        <div class="bar" style="margin-top:10px;background:#8fd9ae"><i id="txBar"></i></div>
+        <div id="txState" style="margin-top:6px;font-size:14px">待機中</div>
+      </div>
+      <div class="row" style="margin-top:12px">
+        <button class="b fill" id="send">送信</button>
+        <button class="b g" id="stop">止める</button>
+        <button class="b g" id="ping">疎通確認</button>
+      </div>
+      <p class="note">iPhone の横の消音スイッチを切り、音量を最大に。Bluetooth は切っておきます。</p>
+    </div>
+    <div>
+      <h2>シャッターの調整</h2>
+      <div class="card">
+        <div class="row">
+          <button class="b g" id="tOpen">開く</button>
+          <button class="b g" id="tClose">閉じる</button>
+          <button class="b g" id="tAlt">開閉くり返し 20秒</button>
+        </div>
+        <div class="form">
+          <div><label for="openMs">開くときのパルス (ms)</label><input id="openMs" type="number" step="0.05" min="0.5" max="2.5"></div>
+          <div><label for="closeMs">閉じるときのパルス (ms)</label><input id="closeMs" type="number" step="0.05" min="0.5" max="2.5"></div>
+        </div>
+        <p class="note">「開く」で光が完全に通り、「閉じる」で完全にさえぎられるように、数値か羽根の向きを直します。0.5〜2.5ms がサーボの端から端です。</p>
+      </div>
+      <h2>送信の記録</h2>
+      <ul class="log" id="txLog"></ul>
+    </div>
+  </div>
+</section>
+
+<!-- 受信 -->
+<section id="rx">
+  <div class="grid two">
+    <div>
+      <h2>カメラで受ける</h2>
+      <div class="row">
+        <button class="b" id="camStart">カメラで受信</button>
+        <button class="b g hide" id="camStop">カメラを止める</button>
+        <label class="b g" for="vfile" style="margin:0;display:inline-flex;align-items:center;color:var(--ink)">録画を読み込む</label>
+        <input id="vfile" type="file" accept="video/*" capture="environment" class="hide">
+      </div>
+      <p class="note" id="camNote">光の点を当てた白い紙を映します。点をタップすると、そこだけを読みます（「自動で探す」が切れます）。</p>
+      <div class="vidbox" id="vbox">
+        <video id="vid" playsinline muted></video>
+        <canvas id="ov"></canvas>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <label style="margin:0;display:flex;gap:6px;align-items:center;color:var(--ink)"><input type="checkbox" id="auto" style="width:auto"> 自動で探す</label>
+        <span class="note" id="vprog"></span>
+      </div>
+    </div>
+    <div>
+      <h2>受信の様子</h2>
+      <canvas id="scope"></canvas>
+      <div class="meters">
+        <div><b id="mState">-</b><span>状態</span></div>
+        <div><b id="mC">-</b><span>明暗の差</span></div>
+        <div><b id="mN">-</b><span>雑音</span></div>
+        <div><b id="mT">-</b><span>時計のずれ</span></div>
+        <div><b id="mP">-</b><span>タイミングの揺れ</span></div>
+        <div><b id="mS">-</b><span>正しく受けた / 全部</span></div>
+      </div>
+    </div>
+  </div>
+  <h2>受け取った文字</h2>
+  <div class="row"><button class="b s g" id="copyRx">全部コピー</button><button class="b s g" id="clrRx">消す</button></div>
+  <ul class="log" id="rxLog"></ul>
+</section>
+
+<!-- 設定 -->
+<section id="cfg">
+  <div class="grid two">
+    <div>
+      <h2>通信の設定（相手と同じにする）</h2>
+      <div class="row">
+        <button class="b s g" data-pre="std">標準</button><button class="b s g" data-pre="fast">速い</button><button class="b s g" data-pre="safe">確実</button>
+      </div>
+      <div class="form">
+        <div><label for="sSym">1チップの長さ (ms)</label><select id="sSym"></select></div>
+        <div><label for="sLine">線路符号</label><select id="sLine"><option value="man">マンチェスター（時計が乱れにくい）</option><option value="nrz">NRZ＋スクランブル（2倍速い）</option></select></div>
+        <div><label for="sCode">文字の符号</label><select id="sCode"><option value="kana6">かな・英数 6ビット</option><option value="ascii7">英数字 7ビット</option><option value="utf8">UTF-8（漢字も可・遅い）</option></select></div>
+        <div><label for="sFec">誤り訂正</label><select id="sFec"><option value="none">なし</option><option value="ham74">ハミング(7,4)：1か所の誤りを直す</option><option value="rep3">3回くり返し</option></select></div>
+        <div><label for="sCrc">誤り検出</label><select id="sCrc"><option value="crc8">CRC-8</option><option value="crc16">CRC-16</option><option value="none">なし</option></select></div>
+        <div><label for="sPre">プリアンブル (ビット)</label><input id="sPre" type="number" min="4" max="32" step="2"></div>
+        <div><label for="sSfd">開始の合図 SFD (8ビット)</label><input id="sSfd" maxlength="8" inputmode="numeric"></div>
+      </div>
+      <h3>設定コード</h3>
+      <p class="note">この文字列を相手に伝えて、同じ設定にしてもらいます。</p>
+      <div class="row"><code id="sCodeOut" style="font-size:18px" class="fill"></code><button class="b s g" id="copyCode">コピー</button></div>
+      <div class="row" style="margin-top:8px"><input id="sCodeIn" class="fill" placeholder="相手の設定コードを貼り付け"><button class="b s" id="applyCode">適用</button></div>
+    </div>
+    <div>
+      <h2>この iPhone の設定</h2>
+      <div class="form">
+        <div><label for="dRole">役割</label><select id="dRole"><option value="parent">親機（レーザー側）</option><option value="child">子機（コーナーキューブ側）</option></select></div>
+        <div><label for="dPol">音の向き</label><select id="dPol"><option value="A">A版</option><option value="B">B版</option></select></div>
+        <div><label for="dLead">送る前の待ち (ms)</label><input id="dLead" type="number" min="200" max="3000" step="100"></div>
+        <div><label for="dMetric">読む色</label><select id="dMetric"><option value="red">赤（赤いレーザー向き）</option><option value="luma">明るさ</option><option value="redx">赤みだけ</option></select></div>
+        <div><label for="dRoi">読む範囲</label><select id="dRoi"><option value="0">小（1マス）</option><option value="1">中（3×3マス）</option><option value="2">大（5×5マス）</option></select></div>
+        <div><label for="dMinC">信号とみなす最小の明暗の差</label><input id="dMinC" type="number" min="1" max="60" step="1"></div>
+        <div><label for="dArq">自動の受信確認と再送</label><select id="dArq"><option value="0">使わない</option><option value="1">使う（リアルタイム受信のとき）</option></select></div>
+        <div><label for="dRetry">再送の回数</label><input id="dRetry" type="number" min="0" max="5" step="1"></div>
+      </div>
+      <p class="note">「音の向き」は、組み立て手順書の極性テストで動いた方（A版 か B版）に合わせます。</p>
+    </div>
+  </div>
+</section>
+
+<!-- 仕組み -->
+<section id="doc">
+  <h2>フレームの形（いまの設定）</h2>
+  <div class="frame" id="frameBar"></div>
+  <div class="scroll"><table id="frameTbl"></table></div>
+  <h2>受信の流れ（ONU と同じ順番）</h2>
+  <ol class="pipe">
+    <li><b>光を電気に</b> ― カメラの映像の、光の点の部分の明るさを1コマずつ取り出す（ONU のフォトダイオード）。</li>
+    <li><b>自動利得調整 AGC</b> ― 直近16チップの明るさの上と下から、明るさを0〜1にそろえる。部屋の明るさや露出が変わっても追いかける。</li>
+    <li><b>信号の有無 LOS</b> ― 明暗の差が雑音に比べて小さいと「光入力なし」。雑音はとなりのコマとの差から見積もる。</li>
+    <li><b>判定</b> ― 0.5 を境に 0 と 1 に分ける。雑音に合わせた「あそび」（ヒステリシス）で、ちらつきを無視する。</li>
+    <li><b>クロック再生 CDR</b> ― 明暗が切り替わった瞬間に合わせて、チップの区切りの時刻と長さを少しずつ直す（デジタル PLL）。大きくずれたら引き込み直す。</li>
+    <li><b>チップの判定</b> ― チップの真ん中あたり（前後22%を除く）の平均で決める。サーボが動いている途中の明るさを使わない。</li>
+    <li><b>フレーム同期</b> ― プリアンブルの終わりと SFD の並びを探す。白黒が逆の並びも探すので、シャッターの開閉が逆でも受かる。</li>
+    <li><b>復号</b> ― マンチェスターは前後のチップの差で（軟判定）、NRZ はスクランブルを戻して、ビットに戻す。</li>
+    <li><b>誤り訂正・検出</b> ― ハミング符号などで直し、CRC が合えば「正しく受けた」。</li>
+    <li><b>文字に戻す</b> ― 6ビットのかな表（英数への切り替え符号つき）などで文字にする。</li>
+  </ol>
+  <h2>親機と子機（PON と同じ考え方）</h2>
+  <p>レーザーを持つ側が親機（OLT）、コーナーキューブを置く側が子機（ONU）です。子機は自分の光を持たず、親機の光をはね返す途中でシャッターを開け閉めして返事をします（反射型の ONU と同じ）。そのため、子機が送るときは、親機はシャッターを開けたままにします。親機が送ると、その光は子機で折り返して親機のカメラにも戻ります。これが受かれば「折り返し確認」で、往復の道すじが通っている証拠です。</p>
+  <h2>文字の表（かな・英数 6ビット）</h2>
+  <div class="scroll"><table id="kanaTbl"></table></div>
+</section>
+</main>
+<div id="toast"></div>
+<script>// 光リンク（レーザー＋サーボシャッター）の通信プロトコルの心臓部
+// ブラウザでは window.OL、Node では module.exports で使う
+(function (root) {
+'use strict';
+
+// ---------- 既定の設定（両側で同じにする「通信設定」） ----------
+const DEFAULTS = {
+  v: 1,
+  sym: 300,          // 1チップの長さ (ms)。20の倍数
+  line: 'man',       // 'man' = マンチェスター, 'nrz' = NRZ
+  pre: 8,            // プリアンブルのビット数（1010…）
+  sfd: '11100101',   // フレーム開始の合図（8ビット）
+  code: 'kana6',     // 'kana6' | 'ascii7' | 'utf8'
+  fec: 'none',       // 'none' | 'ham74' | 'rep3'
+  crc: 'crc8',       // 'none' | 'crc8' | 'crc16'
+};
+const PRESETS = {
+  std:  { name: '標準', sym: 300, line: 'man', pre: 8, fec: 'none', crc: 'crc8' },
+  fast: { name: '速い', sym: 240, line: 'nrz', pre: 8, fec: 'none', crc: 'crc8' },
+  safe: { name: '確実', sym: 400, line: 'man', pre: 12, fec: 'ham74', crc: 'crc16' },
+};
+function normSettings(s) {
+  const o = Object.assign({}, DEFAULTS, s || {});
+  o.sym = Math.max(100, Math.round(Number(o.sym) / 20) * 20 || 300);
+  o.pre = Math.max(4, Math.min(32, Math.round(Number(o.pre)) || 8));
+  if (!/^[01]{8}$/.test(o.sfd)) o.sfd = DEFAULTS.sfd;
+  if (!['man', 'nrz'].includes(o.line)) o.line = 'man';
+  if (!['kana6', 'ascii7', 'utf8'].includes(o.code)) o.code = 'kana6';
+  if (!['none', 'ham74', 'rep3'].includes(o.fec)) o.fec = 'none';
+  if (!['none', 'crc8', 'crc16'].includes(o.crc)) o.crc = 'crc8';
+  return o;
+}
+// 設定コード（相手に伝える短い文字列）
+function settingsToCode(s) {
+  s = normSettings(s);
+  const L = { man: 'M', nrz: 'N' }, C = { kana6: 'K', ascii7: 'A', utf8: 'U' },
+        F = { none: '0', ham74: 'H', rep3: 'R' }, R = { none: '0', crc8: '8', crc16: 'G' };
+  return `OL1-${s.sym}-${L[s.line]}${C[s.code]}${F[s.fec]}${R[s.crc]}-${s.pre}-${parseInt(s.sfd, 2).toString(16).padStart(2, '0')}`;
+}
+function codeToSettings(code) {
+  const m = /^OL1-(\d+)-([MN])([KAU])([0HR])([08G])-(\d+)-([0-9a-fA-F]{2})$/.exec(String(code).trim());
+  if (!m) return null;
+  const inv = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [v, k]));
+  return normSettings({
+    sym: +m[1],
+    line: inv({ man: 'M', nrz: 'N' })[m[2]],
+    code: inv({ kana6: 'K', ascii7: 'A', utf8: 'U' })[m[3]],
+    fec: inv({ none: '0', ham74: 'H', rep3: 'R' })[m[4]],
+    crc: inv({ none: '0', crc8: '8', crc16: 'G' })[m[5]],
+    pre: +m[6],
+    sfd: parseInt(m[7], 16).toString(2).padStart(8, '0'),
+  });
+}
+
+// ---------- 文字の符号化 ----------
+const KANA = [' ', 'あ','い','う','え','お','か','き','く','け','こ','さ','し','す','せ','そ',
+  'た','ち','つ','て','と','な','に','ぬ','ね','の','は','ひ','ふ','へ','ほ','ま','み','む','め','も',
+  'や','ゆ','よ','ら','り','る','れ','ろ','わ','を','ん','゛','゜','ー','っ','ゃ','ゅ','ょ',
+  'ぁ','ぃ','ぅ','ぇ','ぉ','、','。','？','！'];
+const ALNUM = ('0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ').split('').concat(
+  [' ', '.', ',', '?', '!', '-', ':', '/', '+', '=', '(', ')', '@', '#', '%', '&', '*', "'", '"', '\n', '_', ';', '<', '>', '[', ']', '$']);
+const SHIFT = 63;
+if (KANA.length !== 63 || ALNUM.length !== 63) throw new Error('table size');
+const UNIT_BITS = { kana6: 6, ascii7: 7, utf8: 8 };
+
+function prepKana(text) {
+  let t = String(text).normalize('NFKC');
+  t = t.replace(/[ァ-ヶ]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0x60));
+  t = t.replace(/[ゎ]/g, 'わ').replace(/[ゐ]/g, 'い').replace(/[ゑ]/g, 'え').replace(/[ゕ]/g, 'か').replace(/[ゖ]/g, 'け');
+  t = t.normalize('NFD').replace(/゙/g, '゛').replace(/゚/g, '゜');
+  t = t.replace(/[〜～~]/g, 'ー').replace(/\?/g, '？').replace(/!/g, '！').replace(/\r/g, '');
+  return t;
+}
+// 文字列 → 単位の配列（kana6: 0..63 / ascii7: 0..127 / utf8: バイト）
+function encodeText(text, code) {
+  if (code === 'utf8') return Array.from(new TextEncoder().encode(String(text)));
+  if (code === 'ascii7') {
+    return Array.from(String(text).normalize('NFKC')).map((c) => {
+      const k = c.charCodeAt(0);
+      return (k === 10 || (k >= 32 && k < 127)) ? k : 63; // '?'
+    });
+  }
+  const out = []; let mode = 0; // 0 = かな, 1 = 英数
+  for (const ch of prepKana(text)) {
+    let c = ch;
+    let i = KANA.indexOf(c), j = ALNUM.indexOf(c.toUpperCase());
+    if (i < 0 && j < 0) { // 表にない文字
+      c = (mode === 0) ? '？' : '?';
+      i = KANA.indexOf(c); j = ALNUM.indexOf(c);
+    }
+    if (c === ' ') { out.push(mode === 0 ? KANA.indexOf(' ') : ALNUM.indexOf(' ')); continue; }
+    if (mode === 0) {
+      if (i >= 0) out.push(i); else { out.push(SHIFT); mode = 1; out.push(j); }
+    } else {
+      if (j >= 0) out.push(j); else { out.push(SHIFT); mode = 0; out.push(i); }
+    }
+  }
+  return out;
+}
+function decodeText(units, code) {
+  if (code === 'utf8') return new TextDecoder('utf-8', { fatal: false }).decode(new Uint8Array(units));
+  if (code === 'ascii7') return units.map((k) => String.fromCharCode(k)).join('');
+  let mode = 0, s = '';
+  for (const u of units) {
+    if (u === SHIFT) { mode ^= 1; continue; }
+    s += (mode === 0 ? KANA : ALNUM)[u] || '？';
+  }
+  s = s.replace(/゛/g, '゙').replace(/゜/g, '゚').normalize('NFC')
+       .replace(/゙/g, '゛').replace(/゚/g, '゜');
+  return s;
+}
+// 1フレームに入る長さ（最大31単位）に分ける
+function splitText(text, code, max) {
+  max = max || 31;
+  const parts = []; let cur = '';
+  for (const ch of Array.from(String(text))) {
+    if (encodeText(cur + ch, code).length > max) { if (cur) parts.push(cur); cur = ch; }
+    else cur += ch;
+  }
+  if (cur || !parts.length) parts.push(cur);
+  return parts;
+}
+
+// ---------- ビットの道具 ----------
+function numToBits(n, w) { const b = []; for (let i = w - 1; i >= 0; i--) b.push((n >> i) & 1); return b; }
+function bitsToNum(b) { let n = 0; for (const x of b) n = (n << 1) | x; return n >>> 0; }
+function crcBits(bits, kind) {
+  if (kind === 'none') return [];
+  const w = kind === 'crc8' ? 8 : 16, poly = kind === 'crc8' ? 0x07 : 0x1021, top = 1 << (w - 1), mask = (1 << w) - 1;
+  let r = kind === 'crc8' ? 0 : 0xFFFF;
+  for (const b of bits) { const fb = ((r & top) ? 1 : 0) ^ b; r = (r << 1) & mask; if (fb) r ^= poly; }
+  return numToBits(r, w);
+}
+const CRC_W = { none: 0, crc8: 8, crc16: 16 };
+// 誤り訂正
+function fecEncode(bits, fec) {
+  if (fec === 'rep3') return bits.flatMap((b) => [b, b, b]);
+  if (fec === 'ham74') {
+    const b = bits.slice(); while (b.length % 4) b.push(0);
+    const out = [];
+    for (let i = 0; i < b.length; i += 4) {
+      const [d1, d2, d3, d4] = b.slice(i, i + 4);
+      out.push(d1 ^ d2 ^ d4, d1 ^ d3 ^ d4, d1, d2 ^ d3 ^ d4, d2, d3, d4);
+    }
+    return out;
+  }
+  return bits.slice();
+}
+function fecDecode(coded, fec) { // → { bits, fixed }
+  if (fec === 'rep3') {
+    const bits = []; let fixed = 0;
+    for (let i = 0; i + 2 < coded.length; i += 3) {
+      const s = coded[i] + coded[i + 1] + coded[i + 2];
+      if (s === 1 || s === 2) fixed++;
+      bits.push(s >= 2 ? 1 : 0);
+    }
+    return { bits, fixed };
+  }
+  if (fec === 'ham74') {
+    const bits = []; let fixed = 0;
+    for (let i = 0; i + 6 < coded.length; i += 7) {
+      const c = coded.slice(i, i + 7);
+      const s1 = c[0] ^ c[2] ^ c[4] ^ c[6], s2 = c[1] ^ c[2] ^ c[5] ^ c[6], s3 = c[3] ^ c[4] ^ c[5] ^ c[6];
+      const pos = s1 + 2 * s2 + 4 * s3;
+      if (pos) { c[pos - 1] ^= 1; fixed++; }
+      bits.push(c[2], c[4], c[5], c[6]);
+    }
+    return { bits, fixed };
+  }
+  return { bits: coded.slice(), fixed: 0 };
+}
+function codedLen(dataBits, fec) {
+  if (fec === 'rep3') return dataBits * 3;
+  if (fec === 'ham74') return Math.ceil(dataBits / 4) * 7;
+  return dataBits;
+}
+// 線路符号: チップ 1 = 光が通る（シャッター開）, 0 = さえぎる
+function lineEncode(bits, line) {
+  if (line === 'man') return bits.flatMap((b) => (b ? [0, 1] : [1, 0])); // IEEE 802.3 と同じ向き
+  return bits.slice();
+}
+const CPB = (line) => (line === 'man' ? 2 : 1); // 1ビットあたりのチップ数
+// フレーム同期スクランブラ（GPON と同じ x^7+x^6+1、初期値 1111111）。NRZ のときだけ使う
+// 同じチップが長く続かないようにして、受信側の明るさの基準と時計を保ちやすくする
+function scramble(bits) {
+  let r = 0x7F; const out = [];
+  for (const b of bits) { const p = ((r >> 6) ^ (r >> 5)) & 1; r = ((r << 1) | p) & 0x7F; out.push(b ^ p); }
+  return out;
+}
+
+// ---------- フレーム ----------
+// ヘッダー 8ビット: 種類(2) 番号(1) 長さ(5)
+const TYPE = { DATA: 0, ACK: 1, PING: 2, MORE: 3 };
+const TYPE_NAME = ['データ', '受信確認', '疎通確認', 'データ（続く）'];
+function preambleBits(s) { const b = []; for (let i = 0; i < s.pre; i++) b.push(i % 2 === 0 ? 1 : 0); return b; }
+function buildFrame(s, type, seq, units) {
+  s = normSettings(s);
+  const ub = UNIT_BITS[s.code];
+  if (units.length > 31) throw new Error('1フレームは31単位まで');
+  const hdr = numToBits(type, 2).concat([seq & 1], numToBits(units.length, 5));
+  const body = hdr.concat(units.flatMap((u) => numToBits(u, ub)));
+  const data = body.concat(crcBits(body, s.crc));
+  let coded = fecEncode(data, s.fec);
+  if (s.line === 'nrz') coded = scramble(coded);
+  const bits = preambleBits(s).concat(s.sfd.split('').map(Number), coded);
+  return { bits, chips: lineEncode(bits, s.line), dataBits: data.length };
+}
+function frameDurationMs(s, nUnits) {
+  s = normSettings(s);
+  const data = 8 + nUnits * UNIT_BITS[s.code] + CRC_W[s.crc];
+  const bits = s.pre + 8 + codedLen(data, s.fec);
+  return bits * CPB(s.line) * s.sym;
+}
+
+// ---------- 送信: サーボを動かす音（パルス列）を作る ----------
+// chips: 0/1 の配列。opt: { openMs, closeMs, polarity: 'A'|'B', leadMs, tailMs, rate }
+function chipsToPulseWidths(chips, s, opt) {
+  // 20ms ごとのパルス幅の配列
+  const per = s.sym / 20, out = [];
+  const lead = Math.round((opt.leadMs ?? 800) / 20), tail = Math.round((opt.tailMs ?? 600) / 20);
+  const w = (c) => (c ? opt.openMs : opt.closeMs);
+  for (let i = 0; i < lead; i++) out.push(w(1));
+  for (const c of chips) for (let i = 0; i < per; i++) out.push(w(c));
+  for (let i = 0; i < tail; i++) out.push(w(1));
+  return out;
+}
+function pulsesToWav(widthsMs, opt) {
+  const rate = opt.rate || 48000, n = Math.round(rate * 0.02), total = n * widthsMs.length;
+  const buf = new ArrayBuffer(44 + total * 2), dv = new DataView(buf);
+  const wr = (o, str) => { for (let i = 0; i < str.length; i++) dv.setUint8(o + i, str.charCodeAt(i)); };
+  wr(0, 'RIFF'); dv.setUint32(4, 36 + total * 2, true); wr(8, 'WAVE'); wr(12, 'fmt ');
+  dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 1, true);
+  dv.setUint32(24, rate, true); dv.setUint32(28, rate * 2, true); dv.setUint16(32, 2, true); dv.setUint16(34, 16, true);
+  wr(36, 'data'); dv.setUint32(40, total * 2, true);
+  const hi = opt.polarity === 'B' ? -31800 : 31800, lo = -hi;
+  let o = 44;
+  for (const w of widthsMs) {
+    const nh = Math.round(rate * w / 1000);
+    for (let i = 0; i < n; i++) { dv.setInt16(o, i < nh ? hi : lo, true); o += 2; }
+  }
+  return buf;
+}
+
+// ---------- 受信（ONU の受信部と同じ流れ） ----------
+// 明るさ → 自動利得調整(AGC) → 判定(ヒステリシス) → クロック再生(CDR) → チップ判定
+// → フレーム同期(プリアンブル＋SFD、極性の自動判別) → 線路符号の復号 → 誤り訂正 → CRC 確認 → 文字に戻す
+class Receiver {
+  constructor(settings, opt) {
+    this.opt = Object.assign({ minContrast: 6, gate: 3, hyst: 0.12, kp: 0.35, ki: 0.06, onFrame: null, onEvent: null }, opt || {});
+    this.setSettings(settings);
+  }
+  setSettings(s) {
+    this.s = normSettings(s);
+    const s2 = this.s;
+    const tail = preambleBits(s2).slice(-4).concat(s2.sfd.split('').map(Number));
+    this.syncPat = lineEncode(tail, s2.line);
+    this.reset(true);
+  }
+  reset(full) {
+    this.win = [];            // AGC 用の窓 [t, v]
+    this.samples = [];        // 判定用 [t, x]
+    this.state = 0;           // 判定後の 0/1
+    this.prev = null;         // 直前の [t, x]
+    this.T = this.s.sym;      // チップ周期の推定
+    this.b = null;            // 次に判定するチップの始まりの時刻
+    this.chips = [];          // 判定したチップ [hard, soft]
+    this.hunt = true; this.frame = null;
+    this.phaseErr = 0; this.edges = 0; this.los = true; this.bad = 0;
+    if (full) this.stats = { frames: 0, ok: 0, ng: 0, fixed: 0 };
+  }
+  get level() { return this._lv || { hi: 0, lo: 0, c: 0, x: 0 }; }
+  push(t, v) {
+    const T0 = this.s.sym, o = this.opt;
+    // 1) AGC: 直近 8チップ分の明るさの上下（両端を少し捨てる）
+    this.win.push([t, v]);
+    while (this.win.length && this.win[0][0] < t - 16 * T0) this.win.shift();
+    const vs = this.win.map((p) => p[1]).sort((a, b) => a - b);
+    const k = Math.floor(vs.length * 0.03);
+    let lo = vs[k], hi = vs[vs.length - 1 - k], c = hi - lo;
+    // 雑音の大きさ: となり合うコマの差の小さい方から4分の1の値（明滅の変化の影響を受けにくい）
+    const ds = []; for (let i = 1; i < this.win.length; i++) ds.push(Math.abs(this.win[i][1] - this.win[i - 1][1]));
+    ds.sort((a, b) => a - b);
+    const sigma = ds.length > 8 ? ds[Math.floor(ds.length * 0.25)] / 0.45 : 0;
+    this.sigma = sigma;
+    // 信号ありの条件: 明るさの差が、最小値と「雑音の5倍」の両方を超えること
+    // （雑音の基準は合図を探している間だけ使い、受信が始まったら最小値だけで判断する）
+    const need = this.frame ? o.minContrast : Math.max(o.minContrast, o.gate * sigma);
+    // 受信の途中で明るさの差が一時的に小さくなっても、直前の基準を保つ（AGC ホールド）
+    if (c < need && this.frame && this._hold) { ({ lo, hi, c } = this._hold); }
+    else if (c >= need) this._hold = { lo, hi, c };
+    const los = c < need;
+    if (los !== this.los) { this.los = los; this._ev(los ? 'los' : 'signal'); if (los) this._abort('光が弱くなった'); }
+    const x = los ? 0.5 : Math.max(0, Math.min(1, (v - lo) / c));
+    this._lv = { hi, lo, c, x, v, sigma, need };
+    const h = Math.max(o.hyst, Math.min(0.35, 2 * sigma / Math.max(c, 1e-6)));
+    if (los) { this.prev = [t, x]; this.b = null; this.T = this.s.sym; this.state = v > (lo + hi) / 2 ? 1 : 0; return; }
+    // 2) 判定（ヒステリシス）と、変化した瞬間の時刻
+    let edge = null;
+    if (this.state === 0 && x > 0.5 + h) { this.state = 1; edge = this._cross(t, x); }
+    else if (this.state === 1 && x < 0.5 - h) { this.state = 0; edge = this._cross(t, x); }
+    this.prev = [t, x];
+    this.samples.push([t, x]);
+    while (this.samples.length && this.samples[0][0] < t - 4 * T0) this.samples.shift();
+    // 3) CDR: 変化の瞬間に合わせて、チップの区切りを少しずつ直す（デジタル PLL）
+    if (edge !== null) {
+      if (this.b === null) { this.b = edge; }
+      else {
+        const m = Math.round((edge - this.b) / this.T), near = this.b + m * this.T, err = edge - near;
+        if (Math.abs(err) < 0.4 * this.T) {
+          this.b += (this.hunt ? Math.max(o.kp, 0.5) : o.kp) * err;
+          this.T = Math.max(0.85 * T0, Math.min(1.15 * T0, this.T + o.ki * err));
+          this.phaseErr = 0.85 * this.phaseErr + 0.15 * Math.abs(err / this.T);
+          this.edges++; this.bad = 0;
+        } else if (++this.bad >= 3 && this.hunt) {
+          // 大きくずれた変化が3回続いたら、時計を合わせ直す（引き込み直し）
+          this.b = edge; while (this.b + 0.8 * this.T <= t) this.b += this.T;
+          this.T = T0; this.bad = 0; this.phaseErr = 0.5;
+        }
+      }
+    }
+    // 4) チップの真ん中あたりの平均でチップを決める
+    while (this.b !== null && t >= this.b + 0.8 * this.T) {
+      const a = this.b + 0.22 * this.T, z = this.b + 0.78 * this.T;
+      let sum = 0, n = 0;
+      for (const [ts, xs] of this.samples) if (ts >= a && ts <= z) { sum += xs; n++; }
+      if (!n) { // フレームが抜けたときは近い値で補う
+        let best = null;
+        for (const p of this.samples) if (!best || Math.abs(p[0] - (a + z) / 2) < Math.abs(best[0] - (a + z) / 2)) best = p;
+        sum = best ? best[1] : 0.5; n = 1;
+      }
+      const soft = sum / n;
+      this._chip(soft > 0.5 ? 1 : 0, soft, this.b);
+      this.b += this.T;
+    }
+  }
+  _cross(t, x) {
+    if (!this.prev) return t;
+    const [t0, x0] = this.prev;
+    if (x === x0) return t;
+    const f = (0.5 - x0) / (x - x0);
+    return t0 + Math.max(0, Math.min(1, f)) * (t - t0);
+  }
+  _ev(type, detail) { if (this.opt.onEvent) this.opt.onEvent(type, detail); }
+  _abort(why) { if (this.frame) { this._ev('abort', why); this.frame = null; } this.hunt = true; this.chips = []; }
+  _chip(h, soft, tStart) {
+    if (this.opt.onChip) this.opt.onChip(h, soft, tStart, this.T);
+    this.chips.push([h, soft, tStart]);
+    if (this.chips.length > 4000) this.chips.splice(0, 2000);
+    if (this.hunt) {
+      const P = this.syncPat, n = P.length, C = this.chips;
+      if (C.length < n) return;
+      let d = 0, di = 0;
+      for (let i = 0; i < n; i++) { const c = C[C.length - n + i][0]; if (c !== P[i]) d++; else di++; }
+      const tol = this.s.line === 'man' ? 1 : 0;
+      let inv = null;
+      if (d <= tol) inv = false; else if (di <= tol) inv = true;
+      if (inv !== null) {
+        this.hunt = false;
+        this.frame = { inv, chips: [], t0: C[C.length - n][2], errSync: Math.min(d, di) };
+        this._ev('sync', { inv });
+      }
+      return;
+    }
+    // フレームの中身を集める
+    const F = this.frame;
+    F.chips.push(F.inv ? [1 - h, 1 - soft] : [h, soft]);
+    const s = this.s, cpb = CPB(s.line);
+    const hdrCoded = codedLen(8, s.fec);
+    if (F.need === undefined && F.chips.length >= hdrCoded * cpb) {
+      const hb = fecDecode(this._descr(this._bits(F.chips, hdrCoded)), s.fec).bits.slice(0, 8);
+      F.type = bitsToNum(hb.slice(0, 2)); F.seq = hb[2]; F.len = bitsToNum(hb.slice(3, 8));
+      const data = 8 + F.len * UNIT_BITS[s.code] + CRC_W[s.crc];
+      F.need = codedLen(data, s.fec); F.data = data;
+      this._ev('header', { type: F.type, len: F.len });
+    }
+    if (F.need !== undefined && F.chips.length >= F.need * cpb) this._finish();
+  }
+  _descr(bits) { return this.s.line === 'nrz' ? scramble(bits) : bits; }
+  _bits(chips, nBits) { // 軟判定でビットに戻す
+    const s = this.s, out = [];
+    let viol = 0;
+    for (let i = 0; i < nBits; i++) {
+      if (s.line === 'man') {
+        const a = chips[2 * i][1], b = chips[2 * i + 1][1];
+        out.push(b > a ? 1 : 0);
+        if (Math.abs(b - a) < 0.3) viol++;
+      } else out.push(chips[i][1] > 0.5 ? 1 : 0);
+    }
+    this._viol = viol;
+    return out;
+  }
+  _finish() {
+    const F = this.frame, s = this.s;
+    const coded = this._descr(this._bits(F.chips, F.need));
+    const { bits, fixed } = fecDecode(coded, s.fec);
+    const data = bits.slice(0, F.data);
+    const body = data.slice(0, data.length - CRC_W[s.crc]);
+    const crc = data.slice(data.length - CRC_W[s.crc]);
+    const ok = s.crc === 'none' ? true : crcBits(body, s.crc).join('') === crc.join('');
+    const ub = UNIT_BITS[s.code], units = [];
+    for (let i = 8; i + ub <= body.length; i += ub) units.push(bitsToNum(body.slice(i, i + ub)));
+    const text = decodeText(units, s.code);
+    this.stats.frames++; if (ok) this.stats.ok++; else this.stats.ng++; this.stats.fixed += fixed;
+    const fr = { ok, type: F.type, typeName: TYPE_NAME[F.type], seq: F.seq, len: F.len, text, fixed,
+      inverted: F.inv, weak: this._viol, t0: F.t0, phaseErr: this.phaseErr };
+    this.frame = null; this.hunt = true; this.chips = [];
+    if (this.opt.onFrame) this.opt.onFrame(fr);
+    this._ev('frame', fr);
+  }
+}
+
+const API = { DEFAULTS, PRESETS, normSettings, settingsToCode, codeToSettings, KANA, ALNUM, encodeText, decodeText,
+  splitText, crcBits, fecEncode, fecDecode, lineEncode, buildFrame, frameDurationMs, chipsToPulseWidths, pulsesToWav,
+  Receiver, TYPE, TYPE_NAME, UNIT_BITS, CRC_W, numToBits, bitsToNum, scramble, codedLen, CPB };
+if (typeof module !== 'undefined' && module.exports) module.exports = API; else root.OL = API;
+})(typeof window !== 'undefined' ? window : globalThis);
+</script>
+<script>
+{
+const $ = (id) => document.getElementById(id);
+const esc = (x) => String(x).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const store = {
+  get(k, d) { try { const v = localStorage.getItem('ol_' + k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem('ol_' + k, JSON.stringify(v)); } catch (e) {} },
+};
+const toast = (t) => { const e = $('toast'); e.textContent = t; e.style.opacity = 1; clearTimeout(toast.h); toast.h = setTimeout(() => (e.style.opacity = 0), 1800); };
+const fmtSec = (ms) => (ms >= 60000 ? Math.floor(ms / 60000) + '分' + Math.round((ms % 60000) / 1000) + '秒' : Math.round(ms / 1000) + '秒');
+const now = () => performance.now();
+
+// ---------- 設定 ----------
+let S = OL.normSettings(store.get('proto', {}));
+const DEV0 = { role: 'parent', pol: 'A', openMs: 2.0, closeMs: 1.0, lead: 800, metric: 'red', roi: 1, minC: 6, arq: 0, retry: 2, auto: true };
+let D = Object.assign({}, DEV0, store.get('dev', {}));
+const GAP = 1200; // フレームの間の休み (ms)
+
+// ---------- 受信器 ----------
+let rx, rxLive = true;
+const scope = []; // [t, x, raw]
+const chipMarks = []; // [t0, T, h]
+function makeRx(onFrame) {
+  return new OL.Receiver(S, {
+    minContrast: D.minC, gate: 3,
+    onFrame, onEvent: (e) => { if (e === 'abort') flashErr(); },
+    onChip: (h, soft, t0, T) => { if (rxLive) { chipMarks.push([t0, T, h]); if (chipMarks.length > 400) chipMarks.splice(0, 100); } },
+  });
+}
+function initRx() { rx = makeRx((f) => onFrame(f, true)); }
+initRx();
+
+// ---------- LED ----------
+function led(id, cls) { const e = $(id); e.className = 'led' + (cls ? ' ' + cls : ''); }
+let errUntil = 0;
+function flashErr() { errUntil = now() + 1500; }
+
+// ---------- 音（送信） ----------
+let ctx = null, src = null, txT0 = 0, txT1 = 0, txJob = null;
+function audio() {
+  if (!ctx) {
+    try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) {}
+    ctx = new (window.AudioContext || window.webkitAudioContext)();
+  }
+  if (ctx.state === 'suspended') ctx.resume();
+  return ctx;
+}
+// パルスの終わりをサンプルの間（端数）に置く。
+// 境目の1サンプルを中間の値にすると、iPhone の出力回路がなめらかにつなぐので、
+// 立ち下がりの時刻がサンプルより細かく動く（48kHz の1サンプル=約21µs=約2°の刻みを解消）。
+function pulseVal(i, ex, hi) { const nh = Math.floor(ex); return i < nh ? hi : i === nh ? hi * (2 * (ex - nh) - 1) : -hi; }
+function playWidths(widths) {
+  svStop();
+  const c = audio(); stopAudio();
+  const n = Math.round(c.sampleRate * 0.02), buf = c.createBuffer(1, n * widths.length, c.sampleRate), d = buf.getChannelData(0);
+  const hi = D.pol === 'B' ? -0.97 : 0.97; let o = 0;
+  for (const w of widths) { const ex = c.sampleRate * w / 1000; for (let i = 0; i < n; i++) d[o++] = pulseVal(i, ex, hi); }
+  src = c.createBufferSource(); src.buffer = buf; src.connect(c.destination);
+  txT0 = c.currentTime + 0.05; txT1 = txT0 + buf.duration; src.start(txT0);
+  const me = src; src.onended = () => { if (src === me) { src = null; onTxEnd(); } };
+  return buf.duration * 1000;
+}
+function stopAudio() { if (src) { const s = src; src = null; try { s.stop(); } catch (e) {} } }
+const txActive = () => !!src;
+
+// メッセージ → 音（フレームを並べる）
+function planMessage(text, type) {
+  const frames = [];
+  if (type === OL.TYPE.PING || type === OL.TYPE.ACK) frames.push({ type, units: [], text: '' });
+  else {
+    const parts = OL.splitText(text, S.code);
+    parts.forEach((p, i) => frames.push({ type: i < parts.length - 1 ? OL.TYPE.MORE : OL.TYPE.DATA, units: OL.encodeText(p, S.code), text: p }));
+  }
+  let chips = [];
+  frames.forEach((f, i) => {
+    if (i) chips = chips.concat(Array(Math.round(GAP / S.sym)).fill(1));
+    chips = chips.concat(OL.buildFrame(S, f.type, seq, f.units).chips);
+  });
+  const widths = OL.chipsToPulseWidths(chips, S, { openMs: D.openMs, closeMs: D.closeMs, leadMs: D.lead, tailMs: 600 });
+  return { frames, widths, ms: widths.length * 20 };
+}
+let seq = store.get('seq', 0);
+function estimate() {
+  const t = $('msg').value;
+  const plan = planMessage(t, OL.TYPE.DATA);
+  $('estSec').textContent = fmtSec(plan.ms);
+  const units = plan.frames.reduce((a, f) => a + f.units.length, 0);
+  $('estDetail').textContent = `${plan.frames.length}フレーム・${units}文字分`;
+  $('preview').textContent = plan.frames.map((f) => OL.decodeText(f.units, S.code)).join('') || '（なし）';
+}
+function txLog(html) { const li = document.createElement('li'); li.innerHTML = html; $('txLog').prepend(li); return li; }
+
+function send(text, type, opts) {
+  opts = opts || {};
+  if (txActive()) stopAudio();
+  const plan = planMessage(text, type);
+  const ms = playWidths(plan.widths);
+  const sent = plan.frames.map((f) => OL.decodeText(f.units, S.code));
+  const li = opts.li || txLog(`<div class="t">${esc(type === OL.TYPE.PING ? '（疎通確認）' : type === OL.TYPE.ACK ? '（受信確認の返事）' : sent.join(''))}</div><div class="m"></div>`);
+  txJob = { type, seq, sent, text, ms, li, tries: (opts.tries || 0) + 1, echo: false, acked: false, start: now() };
+  setMeta(li, `${new Date().toLocaleTimeString()} 送信中… ${fmtSec(ms)}`);
+  if (type !== OL.TYPE.ACK) { seq ^= 1; store.set('seq', seq); }
+}
+function setMeta(li, t) { const m = li.querySelector('.m'); if (m) m.textContent = t; }
+let ackWait = null;
+function onTxEnd() {
+  const j = txJob; if (!j) return;
+  j.end = now();
+  const echoNote = j.echo ? '・折り返し確認 OK' : '';
+  if (j.type === OL.TYPE.ACK) { setMeta(j.li, `${new Date().toLocaleTimeString()} 返事を送りました`); return; }
+  if (D.arq === 1 && rxLive && camOn && j.type === OL.TYPE.DATA) {
+    const wait = OL.frameDurationMs(S, 0) + D.lead + 6000;
+    setMeta(j.li, `送信済み${echoNote}・受信確認を待っています`);
+    clearTimeout(ackWait);
+    ackWait = setTimeout(() => {
+      if (j.acked) return;
+      if (j.tries <= D.retry) { setMeta(j.li, `返事がないので再送します（${j.tries}回目）`); seq = j.seq; send(j.text, j.type, { li: j.li, tries: j.tries }); }
+      else setMeta(j.li, `送信済み${echoNote}・受信確認なし`);
+    }, wait);
+  } else setMeta(j.li, `${new Date().toLocaleTimeString()} 送信済み${echoNote}`);
+}
+
+// 送信の画面
+$('msg').addEventListener('input', estimate);
+document.querySelectorAll('[data-q]').forEach((b) => b.addEventListener('click', () => { $('msg').value = b.dataset.q; estimate(); }));
+$('send').addEventListener('click', () => { const t = $('msg').value.trim(); if (!t) return toast('文字を入れてください'); send(t, OL.TYPE.DATA); });
+$('ping').addEventListener('click', () => send('', OL.TYPE.PING));
+$('stop').addEventListener('click', () => { stopAudio(); clearTimeout(ackWait); if (txJob) setMeta(txJob.li, '止めました'); txJob = null; });
+const hold = (ms, sec) => Array(Math.round(sec * 50)).fill(ms);
+$('tOpen').addEventListener('click', () => { playWidths(hold(D.openMs, 1.2)); txJob = null; });
+$('tClose').addEventListener('click', () => { playWidths(hold(D.closeMs, 1.2)); txJob = null; });
+$('tAlt').addEventListener('click', () => { let w = []; const per = Math.round(S.sym / 20); for (let i = 0; i < Math.round(20000 / S.sym); i++) w = w.concat(Array(per).fill(i % 2 ? D.closeMs : D.openMs)); w = w.concat(hold(D.openMs, 0.6)); playWidths(w); txJob = null; });
+
+// ---------- 受信の結果 ----------
+let partial = '', rxMsgs = store.get('rx', []);
+function renderRx() {
+  $('rxLog').innerHTML = rxMsgs.slice().reverse().map((m) => `<li><div class="t">${esc(m.text || m.label)}</div><div class="m">${m.tags.map((t) => `<span class="tag ${t[1]}">${esc(t[0])}</span>`).join('')} ${esc(m.time)}${m.note ? '・' + esc(m.note) : ''}</div></li>`).join('');
+}
+function addRx(m) { rxMsgs.push(m); if (rxMsgs.length > 200) rxMsgs.shift(); store.set('rx', rxMsgs); renderRx(); }
+function onFrame(f, live) {
+  if (!f.ok) flashErr();
+  const time = new Date().toLocaleTimeString();
+  const extra = [];
+  if (f.fixed) extra.push(`誤り訂正 ${f.fixed}か所`);
+  if (f.inverted) extra.push('明暗が逆（自動で直した）');
+  // 折り返し（自分が送った光が戻ってきた）
+  const j = txJob;
+  if (live && f.ok && j && (txActive() || now() - (j.end || now()) < 4000) && (f.type === j.type || (f.type === OL.TYPE.MORE && j.type === OL.TYPE.DATA))) {
+    j.echo = true; addRx({ label: `折り返し確認 OK：${f.text || f.typeName}`, tags: [['折り返し', 'ec']], time, note: extra.join('・') });
+    return;
+  }
+  if (!f.ok) { addRx({ label: '（壊れたフレーム）', text: f.text, tags: [['NG', 'ng'], [f.typeName, '']], time, note: ['CRC が合わない', ...extra].join('・') }); return; }
+  if (f.type === OL.TYPE.ACK) {
+    if (j && j.seq === f.seq && !j.acked) { j.acked = true; clearTimeout(ackWait); setMeta(j.li, `${time} 相手が受け取りました ✓`); }
+    addRx({ label: '受信確認の返事', tags: [['OK', 'ok'], ['返事', '']], time, note: extra.join('・') }); return;
+  }
+  if (f.type === OL.TYPE.PING) { addRx({ label: '疎通確認が届きました', tags: [['OK', 'ok'], ['疎通確認', '']], time, note: extra.join('・') }); return; }
+  if (f.type === OL.TYPE.MORE) { partial += f.text; addRx({ text: f.text, tags: [['OK', 'ok'], ['続く', '']], time, note: extra.join('・') }); return; }
+  const full = partial + f.text; partial = '';
+  addRx({ text: full, tags: [['OK', 'ok'], ['データ', '']], time, note: extra.join('・') });
+  if (live && D.arq === 1 && camOn) setTimeout(() => { if (!txActive()) send('', OL.TYPE.ACK); }, 1200);
+}
+$('copyRx').addEventListener('click', () => { navigator.clipboard.writeText(rxMsgs.map((m) => `${m.time} ${m.text || m.label}`).join('\n')).then(() => toast('コピーしました'), () => toast('コピーできませんでした')); });
+$('clrRx').addEventListener('click', () => { rxMsgs = []; store.set('rx', rxMsgs); renderRx(); });
+
+// ---------- カメラ・映像の処理 ----------
+const GW = 24, GH = 18, SW = 96, SH = 72;
+const small = document.createElement('canvas'); small.width = SW; small.height = SH;
+const sx = small.getContext('2d', { willReadFrequently: true });
+const vid = $('vid'), ov = $('ov');
+let camOn = false, stream = null, roi = store.get('roi', null), lastT = -1;
+const cm = new Float32Array(GW * GH), cq = new Float32Array(GW * GH); let statN = 0, autoAt = 0;
+$('auto').checked = D.auto;
+$('auto').addEventListener('change', () => { D.auto = $('auto').checked; saveDev(); });
+function cells() {
+  sx.drawImage(vid, 0, 0, SW, SH);
+  const p = sx.getImageData(0, 0, SW, SH).data, out = new Float32Array(GW * GH);
+  for (let gy = 0; gy < GH; gy++) for (let gx = 0; gx < GW; gx++) {
+    let s = 0;
+    for (let y = 0; y < 4; y++) for (let x = 0; x < 4; x++) {
+      const i = ((gy * 4 + y) * SW + gx * 4 + x) * 4, r = p[i], g = p[i + 1], b = p[i + 2];
+      s += D.metric === 'luma' ? 0.299 * r + 0.587 * g + 0.114 * b : D.metric === 'redx' ? r - (g + b) / 2 : r;
+    }
+    out[gy * GW + gx] = s / 16;
+  }
+  return out;
+}
+function roiVal(c, r) {
+  const R = +D.roi; let s = 0, n = 0;
+  for (let y = r.y - R; y <= r.y + R; y++) for (let x = r.x - R; x <= r.x + R; x++) if (x >= 0 && y >= 0 && x < GW && y < GH) { s += c[y * GW + x]; n++; }
+  return s / n;
+}
+function bestCell(mean, sq, n) {
+  let best = 0, bi = 0;
+  for (let i = 0; i < GW * GH; i++) { const m = mean[i] / n, v = sq[i] / n - m * m; if (v > best) { best = v; bi = i; } }
+  return { x: bi % GW, y: Math.floor(bi / GW) };
+}
+function drawOv() {
+  const w = ov.clientWidth, h = ov.clientHeight; if (ov.width !== w) ov.width = w; if (ov.height !== h) ov.height = h;
+  const g = ov.getContext('2d'); g.clearRect(0, 0, w, h);
+  const vw = vid.videoWidth || 4, vh = vid.videoHeight || 3, sc = Math.min(w / vw, h / vh), ox = (w - vw * sc) / 2, oy = (h - vh * sc) / 2;
+  const cw = vw * sc / GW, ch = vh * sc / GH;
+  if (roi) { const R = +D.roi; g.strokeStyle = '#b8f5d0'; g.lineWidth = 3; g.strokeRect(ox + (roi.x - R) * cw, oy + (roi.y - R) * ch, (2 * R + 1) * cw, (2 * R + 1) * ch); }
+  return { ox, oy, cw, ch };
+}
+ov.addEventListener('click', (e) => {
+  const r = ov.getBoundingClientRect(), m = drawOv();
+  const x = Math.floor((e.clientX - r.left - m.ox) / m.cw), y = Math.floor((e.clientY - r.top - m.oy) / m.ch);
+  if (x < 0 || y < 0 || x >= GW || y >= GH) return;
+  roi = { x, y }; store.set('roi', roi); D.auto = false; $('auto').checked = false; saveDev(); drawOv(); toast('ここを読みます');
+});
+function liveFrame(t) {
+  if (!camOn) return;
+  if (t === lastT) return; lastT = t;
+  const c = cells();
+  const a = 1 / Math.min(++statN, 180);
+  for (let i = 0; i < c.length; i++) { cm[i] += (c[i] - cm[i]) * a; cq[i] += (c[i] * c[i] - cq[i]) * a; }
+  if (D.auto && rx.hunt && t - autoAt > 1000 && statN > 30) { autoAt = t; roi = bestCell(cm, cq, 1); }
+  if (!roi) roi = { x: GW >> 1, y: GH >> 1 };
+  const v = roiVal(c, roi);
+  rx.push(t, v);
+  const l = rx.level; scope.push([t, l.x, v]); while (scope.length && scope[0][0] < t - 20000) scope.shift();
+}
+function loop() {
+  if (!camOn) return;
+  if (vid.requestVideoFrameCallback) vid.requestVideoFrameCallback((n, meta) => { liveFrame(meta.mediaTime ? meta.mediaTime * 1000 : n); loop(); });
+  else requestAnimationFrame((n) => { liveFrame(vid.currentTime * 1000 || n); loop(); });
+}
+$('camStart').addEventListener('click', async () => {
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 60 } }, audio: false });
+    vid.srcObject = stream; await vid.play();
+    camOn = true; rxLive = true; initRx(); statN = 0; scope.length = 0; chipMarks.length = 0;
+    $('camStart').classList.add('hide'); $('camStop').classList.remove('hide');
+    try { if (navigator.wakeLock) await navigator.wakeLock.request('screen'); } catch (e) {}
+    loop();
+  } catch (e) {
+    $('camNote').textContent = 'この開き方ではカメラが使えません。「録画を読み込む」を使ってください（光の点を iPhone のカメラで動画に撮り、その動画を選びます）。';
+    toast('カメラが使えません');
+  }
+});
+$('camStop').addEventListener('click', () => {
+  camOn = false; if (stream) stream.getTracks().forEach((t) => t.stop()); stream = null; vid.srcObject = null;
+  $('camStop').classList.add('hide'); $('camStart').classList.remove('hide');
+});
+// 録画を読み込んで解析する
+$('vfile').addEventListener('change', () => {
+  const f = $('vfile').files[0]; if (!f) return;
+  if (camOn) $('camStop').click();
+  const url = URL.createObjectURL(f); vid.srcObject = null; vid.src = url; vid.muted = true; vid.playbackRate = 1;
+  const times = [], frames = []; let last = -1, done = false;
+  const grab = (t) => { if (t === last) return; last = t; times.push(t); frames.push(cells()); $('vprog').textContent = `読み取り中 ${Math.round(vid.currentTime)}${isFinite(vid.duration) ? ' / ' + Math.round(vid.duration) : ''} 秒（再生が終わるまで待ちます）`; };
+  const step = () => {
+    if (done) return;
+    if (vid.requestVideoFrameCallback) vid.requestVideoFrameCallback((n, m) => { grab(m.mediaTime * 1000); step(); });
+    else requestAnimationFrame(() => { grab(vid.currentTime * 1000); step(); });
+  };
+  vid.onended = () => { done = true; analyze(times, frames); URL.revokeObjectURL(url); };
+  vid.onloadeddata = () => { vid.play().then(step, () => toast('動画を再生できませんでした')); };
+});
+function analyze(times, frames) {
+  if (!frames.length) return toast('動画からコマを読めませんでした');
+  let r = roi;
+  if (D.auto || !r) {
+    const sm = new Float32Array(GW * GH), sq = new Float32Array(GW * GH);
+    for (const c of frames) for (let i = 0; i < c.length; i++) { sm[i] += c[i]; sq[i] += c[i] * c[i]; }
+    r = bestCell(sm, sq, frames.length); roi = r; store.set('roi', roi);
+  }
+  rxLive = false; scope.length = 0; chipMarks.length = 0;
+  let got = 0;
+  const one = makeRx((f) => { got++; onFrame(f, false); });
+  one.opt.onChip = (h, s, t0, T) => chipMarks.push([t0, T, h]);
+  for (let i = 0; i < times.length; i++) { const v = roiVal(frames[i], r); one.push(times[i], v); scope.push([times[i], one.level.x, v]); }
+  rx = one; drawOv();
+  $('vprog').textContent = `解析完了：${frames.length}コマ・${(times[times.length - 1] / 1000).toFixed(1)}秒、受け取ったフレーム ${got}`;
+  if (!got) toast('フレームが見つかりませんでした');
+  rxLive = true;
+}
+
+// ---------- スコープと計器 ----------
+const sc = $('scope');
+function drawScope() {
+  const w = sc.clientWidth, h = sc.clientHeight; if (sc.width !== w * 2) { sc.width = w * 2; sc.height = h * 2; }
+  const g = sc.getContext('2d'); g.setTransform(2, 0, 0, 2, 0, 0); g.clearRect(0, 0, w, h);
+  if (scope.length < 2) return;
+  const t1 = scope[scope.length - 1][0], span = Math.min(20000, Math.max(4000, t1 - scope[0][0])), t0 = t1 - span;
+  const X = (t) => ((t - t0) / span) * w, top = 10, bot = h - 34;
+  g.strokeStyle = '#2a2f2d'; g.lineWidth = 1;
+  g.beginPath(); g.moveTo(0, (top + bot) / 2); g.lineTo(w, (top + bot) / 2); g.stroke();
+  // チップの判定
+  for (const [ct, T, hh] of chipMarks) { if (ct + T < t0) continue; g.fillStyle = hh ? '#b8f5d0' : '#3a403e'; g.fillRect(X(ct), h - 22, Math.max(1, X(ct + T) - X(ct) - 1), 14); }
+  g.strokeStyle = '#b8f5d0'; g.lineWidth = 2; g.beginPath();
+  let first = true;
+  for (const [t, x] of scope) { if (t < t0) continue; const y = bot - x * (bot - top); if (first) { g.moveTo(X(t), y); first = false; } else g.lineTo(X(t), y); }
+  g.stroke();
+  g.fillStyle = '#9aa3a0'; g.font = '11px Inter,sans-serif'; g.fillText('明るさ（0〜1にそろえた値）', 6, 12); g.fillText('判定したチップ', 6, h - 26);
+}
+function tick() {
+  const l = rx.level, T = now();
+  const sig = !rx.los, inFrame = !!rx.frame, synced = sig && rx.phaseErr < 0.2 && rx.edges > 4;
+  led('ledPon', sig ? 'on' : ''); led('ledSync', synced ? 'on' : (sig ? 'amber' : ''));
+  led('ledRx', inFrame ? 'amber' : ''); led('ledErr', T < errUntil ? 'red' : ''); led('ledTx', txActive() || svOn ? 'amber' : '');
+  $('mState').textContent = !sig ? '信号なし' : inFrame ? `受信中 ${Math.round(rx.frame.chips.length / ((rx.frame.need || OL.codedLen(8, S.fec)) * OL.CPB(S.line)) * 100)}%` : '合図待ち';
+  $('mC').textContent = l.c ? l.c.toFixed(1) : '-';
+  $('mN').textContent = l.sigma ? l.sigma.toFixed(1) : '-';
+  $('mT').textContent = sig ? ((rx.T / S.sym - 1) * 100).toFixed(1) + '%' : '-';
+  $('mP').textContent = sig ? Math.round(rx.phaseErr * 100) + '%' : '-';
+  $('mS').textContent = `${rx.stats.ok} / ${rx.stats.frames}`;
+  if (src && ctx && txJob) {
+    const p = Math.max(0, Math.min(1, (ctx.currentTime - txT0) / (txT1 - txT0)));
+    $('txBar').style.width = (p * 100).toFixed(1) + '%';
+    $('txState').textContent = `送信中 ${Math.round(p * 100)}%・残り ${fmtSec((txT1 - ctx.currentTime) * 1000)}`;
+  } else if (src) { $('txState').textContent = 'シャッターを動かしています'; }
+  else { $('txBar').style.width = '0%'; $('txState').textContent = '待機中'; }
+  drawScope(); drawOv();
+}
+setInterval(tick, 120);
+
+// ---------- 設定の画面 ----------
+const sym = $('sSym');
+for (let v = 160; v <= 800; v += 20) sym.insertAdjacentHTML('beforeend', `<option value="${v}">${v}</option>`);
+function fillCfg() {
+  sym.value = S.sym; $('sLine').value = S.line; $('sCode').value = S.code; $('sFec').value = S.fec; $('sCrc').value = S.crc; $('sPre').value = S.pre; $('sSfd').value = S.sfd;
+  $('sCodeOut').textContent = OL.settingsToCode(S); $('codeTop').textContent = '設定 ' + OL.settingsToCode(S);
+  $('dRole').value = D.role; $('dPol').value = D.pol; $('dLead').value = D.lead; $('dMetric').value = D.metric; $('dRoi').value = D.roi; $('dMinC').value = D.minC; $('dArq').value = D.arq; $('dRetry').value = D.retry;
+  $('openMs').value = D.openMs; $('closeMs').value = D.closeMs;
+}
+function applyS(ns) { S = OL.normSettings(ns); store.set('proto', S); rx.setSettings(S); fillCfg(); estimate(); renderDoc(); }
+function saveDev() { store.set('dev', D); rx.opt.minContrast = D.minC; }
+['sSym', 'sLine', 'sCode', 'sFec', 'sCrc', 'sPre', 'sSfd'].forEach((id) => $(id).addEventListener('change', () => applyS({
+  sym: +sym.value, line: $('sLine').value, code: $('sCode').value, fec: $('sFec').value, crc: $('sCrc').value, pre: +$('sPre').value, sfd: $('sSfd').value,
+})));
+document.querySelectorAll('[data-pre]').forEach((b) => b.addEventListener('click', () => { const p = OL.PRESETS[b.dataset.pre]; applyS(Object.assign({}, S, p)); toast(`「${p.name}」にしました`); }));
+$('copyCode').addEventListener('click', () => navigator.clipboard.writeText(OL.settingsToCode(S)).then(() => toast('コピーしました'), () => toast('コピーできませんでした')));
+$('applyCode').addEventListener('click', () => { const s = OL.codeToSettings($('sCodeIn').value); if (!s) return toast('設定コードの形が違います'); applyS(s); toast('相手と同じ設定にしました'); });
+const devMap = { dRole: ['role', String], dPol: ['pol', String], dLead: ['lead', Number], dMetric: ['metric', String], dRoi: ['roi', Number], dMinC: ['minC', Number], dArq: ['arq', Number], dRetry: ['retry', Number], openMs: ['openMs', Number], closeMs: ['closeMs', Number] };
+Object.entries(devMap).forEach(([id, [k, f]]) => $(id).addEventListener('change', () => {
+  let v = f($(id).value);
+  if (k === 'openMs' || k === 'closeMs') v = Math.max(0.5, Math.min(2.5, v || 1.5));
+  D[k] = v; saveDev(); estimate(); svShow();
+}));
+
+// ---------- サーボを自由に動かす ----------
+let sp = null, svOn = false, svPhase = 0, svNh = 0, svSw = null;
+if (D.svMin == null) { D.svMin = 0.6; D.svMax = 2.4; D.svAng = 90; }
+const angToMs = (a) => D.svMin + (D.svMax - D.svMin) * a / 180;
+const msToAng = (ms) => Math.round(((ms - D.svMin) / (D.svMax - D.svMin)) * 180);
+let svA = D.svAng;
+function svShow() {
+  $('svAng').textContent = Math.round(svA) + '°';
+  $('svMs').textContent = 'パルス ' + angToMs(svA).toFixed(2) + 'ms';
+  $('svRange').value = Math.round(svA);
+  $('svState').textContent = !svOn ? '止まっています' : svSw ? 'ゆっくり往復しています' : '音を出しています';
+  $('svGo').textContent = svOn ? '止める' : '動かす（音を出し続ける）';
+  for (const x of ['A', 'B']) { const b = $('svPol' + x); b.classList.toggle('fill', D.pol === x); b.classList.toggle('g', D.pol !== x); b.textContent = x + '版' + (D.pol === x ? '（使用中）' : ''); }
+  $('svSweep').textContent = svSw ? '往復をやめる' : 'ゆっくり往復';
+  $('svOC').textContent = `いまの設定: 開く ${D.openMs.toFixed(2)}ms（約${msToAng(D.openMs)}°）・閉じる ${D.closeMs.toFixed(2)}ms（約${msToAng(D.closeMs)}°）`;
+}
+function svSet(a) { svA = Math.max(0, Math.min(180, a)); D.svAng = Math.round(svA); saveDev(); svShow(); }
+function svStart() {
+  if (svOn) return;
+  stopAudio();
+  const c = audio(), per = Math.round(c.sampleRate * 0.02);
+  sp = c.createScriptProcessor(2048, 1, 1);
+  sp.onaudioprocess = (e) => {
+    const d = e.outputBuffer.getChannelData(0), hi = D.pol === 'B' ? -0.97 : 0.97;
+    for (let i = 0; i < d.length; i++) {
+      if (svPhase === 0) {
+        if (svSw) { svSw.t += 0.02; svA = 90 - 90 * Math.cos(2 * Math.PI * svSw.t / svSw.T); }
+        svNh = c.sampleRate * angToMs(svA) / 1000;
+      }
+      d[i] = pulseVal(svPhase, svNh, hi);
+      if (++svPhase >= per) svPhase = 0;
+    }
+  };
+  sp.connect(c.destination); svOn = true; svPhase = 0; svShow();
+}
+function svStop() {
+  if (!sp) return;
+  try { sp.disconnect(); } catch (e) {}
+  sp.onaudioprocess = null; sp = null; svOn = false; svSw = null; D.svAng = Math.round(svA); saveDev(); svShow();
+}
+$('svRange').addEventListener('input', () => { svSw = null; svSet(+$('svRange').value); });
+document.querySelectorAll('[data-ang]').forEach((b) => b.addEventListener('click', () => { svSw = null; svSet(+b.dataset.ang); svStart(); }));
+document.querySelectorAll('[data-step]').forEach((b) => b.addEventListener('click', () => { svSw = null; svSet(svA + +b.dataset.step); svStart(); }));
+$('svGo').addEventListener('click', () => (svOn ? svStop() : svStart()));
+for (const x of ['A', 'B']) $('svPol' + x).addEventListener('click', () => { D.pol = x; $('dPol').value = x; saveDev(); svShow(); toast(x + '版にしました'); });
+$('svSweep').addEventListener('click', () => {
+  if (svSw) { svSw = null; svSet(svA); return; }
+  const T = +$('svSpeed').value;
+  svSw = { t: (Math.acos(Math.max(-1, Math.min(1, (90 - svA) / 90))) / (2 * Math.PI)) * T, T };
+  svStart(); svShow();
+});
+$('svSpeed').addEventListener('change', () => { if (svSw) { const k = svSw.t / svSw.T; svSw.T = +$('svSpeed').value; svSw.t = k * svSw.T; } });
+['svMin', 'svMax'].forEach((id) => $(id).addEventListener('change', () => {
+  const v = parseFloat($(id).value);
+  if (id === 'svMin') D.svMin = Math.max(0.4, Math.min(1.5, v || 0.6)); else D.svMax = Math.max(1.5, Math.min(2.6, v || 2.4));
+  $('svMin').value = D.svMin; $('svMax').value = D.svMax; saveDev(); svShow();
+}));
+$('svSetOpen').addEventListener('click', () => { D.openMs = +angToMs(svA).toFixed(2); saveDev(); fillCfg(); svShow(); toast('「開く」を ' + D.openMs + 'ms にしました'); });
+$('svSetClose').addEventListener('click', () => { D.closeMs = +angToMs(svA).toFixed(2); saveDev(); fillCfg(); svShow(); toast('「閉じる」を ' + D.closeMs + 'ms にしました'); });
+setInterval(() => { if (svSw) svShow(); }, 150);
+$('svMin').value = D.svMin; $('svMax').value = D.svMax;
+
+// ---------- 仕組みの画面 ----------
+function renderDoc() {
+  const hdr = 8, crc = OL.CRC_W[S.crc], ub = OL.UNIT_BITS[S.code], n = 10;
+  const data = hdr + n * ub + crc, coded = OL.codedLen(data, S.fec), cpb = OL.CPB(S.line);
+  const parts = [
+    ['プリアンブル', S.pre, '#d9dedc', `1010… を ${S.pre}ビット。明るさの基準と時計を合わせる`],
+    ['SFD', 8, '#b8f5d0', `${S.sfd}。ここからフレームが始まる合図`],
+    ['ヘッダー', OL.codedLen(hdr, S.fec) * data / coded, '#8fd9ae', '種類2ビット・番号1ビット・長さ5ビット（最大31文字）'],
+    ['本文', OL.codedLen(n * ub, S.fec) * data / coded, '#f2f4f3', `1文字 ${ub}ビット（例は10文字）`],
+    ['CRC', OL.codedLen(crc, S.fec) * data / coded, '#f0c870', `${S.crc === 'none' ? 'なし' : S.crc.toUpperCase()}。壊れていないかの確認`],
+  ].filter((p) => p[1] > 0);
+  const tot = parts.reduce((a, p) => a + p[1], 0);
+  $('frameBar').innerHTML = parts.map((p) => `<div style="flex:${p[1]};background:${p[2]}">${esc(p[0])}</div>`).join('');
+  const bits = S.pre + 8 + coded;
+  $('frameTbl').innerHTML = '<tr><th>部分</th><th>内容</th></tr>' + parts.map((p) => `<tr><td>${esc(p[0])}</td><td>${esc(p[3])}</td></tr>`).join('') +
+    `<tr><td>線路符号</td><td>${S.line === 'man' ? 'マンチェスター（1ビット＝2チップ。1 は 暗→明、0 は 明→暗）' : 'NRZ（1ビット＝1チップ）。中身は x⁷+x⁶+1 でスクランブル'}</td></tr>` +
+    `<tr><td>誤り訂正</td><td>${{ none: 'なし', ham74: 'ハミング(7,4)：4ビットごとに3ビット足し、1か所の誤りを直す', rep3: '各ビットを3回送り、多数決' }[S.fec]}</td></tr>` +
+    `<tr><td>1チップ</td><td>${S.sym} ms（光が通る＝1、さえぎる＝0。待機中は通したまま）</td></tr>` +
+    `<tr><td>10文字の1フレーム</td><td>${bits}ビット＝${bits * cpb}チップ＝約 ${fmtSec(bits * cpb * S.sym)}</td></tr>` +
+    `<tr><td>種類</td><td>0 データ、1 受信確認、2 疎通確認、3 データ（次に続く）</td></tr>`;
+  const rows = [];
+  for (let i = 0; i < 64; i += 8) rows.push('<tr>' + OL.KANA.concat(['⇄']).slice(i, i + 8).map((k, j) => `<td><b>${esc(k === ' ' ? '空白' : k)}</b><br><span class="note">${i + j}</span></td>`).join('') + '</tr>');
+  $('kanaTbl').innerHTML = rows.join('') + '<tr><td colspan="8" class="note">63（⇄）で英数字の表（0〜9・A〜Z・記号）に切り替わります。濁点は「か＋゛」の2文字で送ります。</td></tr>';
+}
+
+// ---------- タブ ----------
+document.querySelectorAll('nav button').forEach((b) => b.addEventListener('click', () => {
+  document.querySelectorAll('nav button').forEach((x) => x.setAttribute('aria-selected', x === b));
+  document.querySelectorAll('main section').forEach((s) => s.classList.toggle('show', s.id === b.dataset.tab));
+}));
+
+fillCfg(); estimate(); renderDoc(); renderRx(); svShow();
+}
+</script>
+<script>
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function () {});
+</script>
+</body>
+</html>
